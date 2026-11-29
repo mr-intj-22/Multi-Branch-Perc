@@ -84,7 +84,7 @@ class CocoInstances(Dataset):
             img = img.transpose(Image.FLIP_LEFT_RIGHT)
         canvas = Image.new("RGB", (S, S), (0, 0, 0))
         canvas.paste(img, (ox, oy))
-        arr = np.asarray(canvas, dtype=np.uint8)
+        arr = np.array(canvas, dtype=np.uint8)
         if self.train:
             arr = self._jitter(arr, rng)
 

@@ -132,10 +132,12 @@ def main():
         sd = torch.load(args.init_adapter, map_location=dev)["adapter"]
         print("init adapter from", args.init_adapter, model.adapter.load_state_dict(sd), flush=True)
 
-    def save(path):
+    def save(path, full=True):
         sd = {k: v for k, v in model.state_dict().items() if not k.startswith("enc.")}
-        torch.save({"model": sd, "opt": opt.state_dict(), "sched": sched.state_dict(), "scaler": scaler.state_dict(),
-                    "step": step, "classes": CLASSES, "args": vars(args)}, path + ".tmp")
+        ck = {"model": sd, "step": step, "classes": CLASSES, "args": vars(args)}
+        if full:  # optimizer state triples the size; only last.pt needs it (for --resume)
+            ck.update(opt=opt.state_dict(), sched=sched.state_dict(), scaler=scaler.state_dict())
+        torch.save(ck, path + ".tmp")
         os.replace(path + ".tmp", path)
 
     log = open(os.path.join(args.out, "train_log.jsonl"), "a")
@@ -183,7 +185,7 @@ def main():
             print(json.dumps(rec), flush=True)
             log.write(json.dumps(rec) + "\n")
             log.flush()
-            save(os.path.join(args.out, f"ckpt_{step:06d}.pt"))
+            save(os.path.join(args.out, f"ckpt_{step:06d}.pt"), full=False)
     save(os.path.join(args.out, "last.pt"))
     print("done", flush=True)
 
