@@ -196,3 +196,58 @@ Ran `ViTAdapter` (untrained, random init) on the 6 nuScenes CAM_FRONT frames, en
 - Encoder plus adapter: about 134 ms per frame on average, peak GPU memory 0.52 GB. The encoder alone is about 37 - 46 ms, so the adapter costs roughly 90 ms per frame in this unoptimised pure-PyTorch form.
 - All outputs are finite. The backward pass gives no None or non-finite gradients. 16 LayerNorm parameters get exactly zero gradient on the first step, because the offset and weight layers start at zero. This is expected and should clear after the first update.
 - [results/step2a_nuscenes_vit_adapter_p3_pca.jpg](results/step2a_nuscenes_vit_adapter_p3_pca.jpg): PCA of the stride-8 map. It is smooth, with no extra edge detail over the encoder-only PCA. The detail gain needs training, so this is not yet a measure of refinement.
+
+## Step 2a graph: ViT-Adapter pipeline and interactions
+
+Reference diagram for `mbp/adapter/vit_adapter.py`. Blue nodes are trained; grey is the frozen encoder. The four interaction blocks share the spatial maps `S` as they pass from block to block.
+
+```mermaid
+flowchart TB
+  IMG["Image (B, 3, 720, 1280), ImageNet-normalised"]
+  ENC["SharedEncoder: frozen DINOv3 ViT-S/16, FP16<br/>taps 3, 6, 9, 12 as 384 x 45 x 80"]
+  SPM["SpatialPrior: CNN stem 1/4, then maps at 1/8, 1/16, 1/32"]
+  IMG --> ENC
+  IMG --> SPM
+
+  SPM -->|"S0 (3 maps, 384 ch)"| I1
+  ENC -->|"tap 3 (T1)"| I1
+  I1["Injector 1: tap tokens query S0 maps, gated residual"]
+  E1["Extractor 1: S tokens query T1 map, deform attn + FFN"]
+  I1 -->|"T1' map 1/16"| E1
+  E1 -->|"S1"| I2
+
+  ENC -->|"tap 6 (T2)"| I2
+  I2["Injector 2: T2 query S1 maps"]
+  E2["Extractor 2: S tokens query T2' map"]
+  I2 -->|"T2' map 1/16"| E2
+  E2 -->|"S2"| I3
+
+  ENC -->|"tap 9 (T3)"| I3
+  I3["Injector 3: T3 query S2 maps"]
+  E3["Extractor 3: S tokens query T3' map"]
+  I3 -->|"T3' map 1/16"| E3
+  E3 -->|"S3"| I4
+
+  ENC -->|"tap 12 (T4)"| I4
+  I4["Injector 4: T4 query S3 maps"]
+  E4["Extractor 4: S tokens query T4' map"]
+  I4 -->|"T4' map 1/16"| E4
+  E4 -->|"S4"| OUT
+  I4 -->|"T4'"| OUT
+
+  OUT["Fusion: p3 = S4(1/8) + up(T4'), p4 = S4(1/16) + T4', p5 = S4(1/32) + resize(T4'), GroupNorm"]
+  OUT --> P3["p3: 384 x 90 x 160 (stride 8)"]
+  OUT --> P4["p4: 384 x 45 x 80 (stride 16)"]
+  OUT --> P5["p5: 384 x 23 x 40 (stride 32)"]
+
+  classDef frozen fill:#e5e7eb,stroke:#6b7280,color:#111
+  classDef train fill:#dbeafe,stroke:#1d4ed8,color:#111
+  class ENC frozen
+  class SPM,I1,E1,I2,E2,I3,E3,I4,E4,OUT train
+```
+
+Notes:
+
+- Injector: tap tokens are the query, the spatial maps are the values (deformable attention, 6 heads, 3 levels, 4 points). The result is added back, scaled by a learned per-channel gate.
+- Extractor: spatial tokens are the query, the ViT tap is the value (deformable attention, 1 level), followed by an FFN.
+- Data flow: the frozen encoder's taps are precomputed, so the ViT itself is never modified. Only the last injected map is fused into the outputs.
