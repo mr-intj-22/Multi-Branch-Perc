@@ -166,3 +166,11 @@ Goal: the repo contains only plain PyTorch and Python code, with no timm anywher
 - Removed `tools/test_encoder_equivalence.py`: the only other file that imported timm (it was the reference check for Step 1). It stays in git history (commits `9deea3d` and `953e20e`) if the equivalence check needs to be run again.
 - Kept `results/*.jpg` because the log entries for Step 0 and 0b point to them.
 - `mbp/` and `tools/` import no timm. Weights still come from the timm Hugging Face mirrors (DINOv3 License), read by the built-in safetensors loader.
+
+## Step 1 PCA check on Colab T4 (`tools/pca_viz.py`, commit `5e2058e`)
+
+Ran `tools/pca_viz.py` on the same 6 nuScenes CAM_FRONT frames as the Step 0b sheet (Tesla T4, FP16, 1280 x 720 input, 45 x 80 patch grid). The features come from our shared encoder in pure PyTorch, so no timm.
+
+- Output: [results/step1_nuscenes_shared_encoder_pca.jpg](results/step1_nuscenes_shared_encoder_pca.jpg) and its `.json`.
+- Timing: first frame 392.8 ms (cold start); steady state 37.7 - 65.4 ms per frame (last four 37.7 - 45.9 ms). The mean of 104.2 ms includes the cold frame and is not a steady-state number. Step 1 benchmark: 36.7 ms per frame.
+- Look: same scene layout as the Step 0b sheet (road at the bottom, buildings and sky at the top, vehicles and pedestrians visible). Colours differ because PCA is fit per image here, so the colour mapping is not comparable frame to frame.
