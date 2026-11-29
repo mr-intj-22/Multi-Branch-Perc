@@ -188,3 +188,11 @@ Goal: add finer spatial detail on top of the frozen DINOv3 features, in plain Py
 - Design choice: the encoder taps are precomputed and frozen, so the injected result is not fed back into the ViT. The last tap's injected map is fused into the spatial maps.
 - Smoke test (CPU, random input, 720 x 1280): outputs `(1, 384, 90, 160)`, `(1, 384, 45, 80)`, `(1, 384, 23, 40)`, all finite. 8.94 M trainable parameters; every parameter receives a gradient.
 - Not yet trained or evaluated on real data.
+
+## Step 2a result: ViT-Adapter on Colab T4 (commit `9aac344`)
+
+Ran `ViTAdapter` (untrained, random init) on the 6 nuScenes CAM_FRONT frames, encoder in FP16 and adapter in FP32, on a Tesla T4.
+
+- Encoder plus adapter: about 134 ms per frame on average, peak GPU memory 0.52 GB. The encoder alone is about 37 - 46 ms, so the adapter costs roughly 90 ms per frame in this unoptimised pure-PyTorch form.
+- All outputs are finite. The backward pass gives no None or non-finite gradients. 16 LayerNorm parameters get exactly zero gradient on the first step, because the offset and weight layers start at zero. This is expected and should clear after the first update.
+- [results/step2a_nuscenes_vit_adapter_p3_pca.jpg](results/step2a_nuscenes_vit_adapter_p3_pca.jpg): PCA of the stride-8 map. It is smooth, with no extra edge detail over the encoder-only PCA. The detail gain needs training, so this is not yet a measure of refinement.
