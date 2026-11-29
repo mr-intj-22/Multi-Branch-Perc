@@ -37,9 +37,10 @@ class MaskAP:
             d = d[scores[d].argsort(descending=True)][: self.max_dets]
             g = (gt_labels == c).nonzero().flatten()
             cr = (crowd_labels == c).nonzero().flatten()
-            dm = masks[d].flatten(1).half()
-            gm = gt_masks[g].flatten(1).half()
-            cm = crowd_masks[cr].flatten(1).half()
+            # float32: exact pixel counts (float16 cannot count above 2048, which skews large objects)
+            dm = masks[d].flatten(1).float()
+            gm = gt_masks[g].flatten(1).float()
+            cm = crowd_masks[cr].flatten(1).float()
             d_area = dm.sum(1).float()
             g_area = gm.sum(1).float()
             iou = torch.zeros((len(d), len(g)), device=dev)
