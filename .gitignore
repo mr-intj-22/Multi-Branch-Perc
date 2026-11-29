@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+out/
+*.pth
+*.pt
+*.safetensors
+*.mp4
+data/
