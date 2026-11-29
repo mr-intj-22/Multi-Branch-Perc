@@ -123,3 +123,37 @@ Colab cell:
 ```
 
 Results: pending (to be added as a new entry after the run).
+
+### 2026-11-29 - Step 1 result: pure-PyTorch DINOv3 encoder on a Colab T4
+
+Ran the Step 1 code (commit `9deea3d`) from a fresh `git pull` on Colab (Tesla T4, PyTorch 2.14.1 + CUDA 13.0). timm was used only as the test reference.
+
+**Equivalence test** (`tools/test_encoder_equivalence.py`, 720 x 1280, random input and nuScenes `CAM_FRONT` frame `n008-2018-08-01-15-16-36-0400__CAM_FRONT__1533151603512404.jpg`): **ALL PASS**.
+
+| Model | Input | dtype | Final rel. error | Worst block rel. error | Cosine |
+|---|---|---|---|---|---|
+| `dinov3_vits16` | random | FP32 | 0.00e+00 | 0.00e+00 | 1.000000 |
+| `dinov3_vits16` | random | FP16 | 0.00e+00 | 0.00e+00 | 1.000000 |
+| `dinov3_vits16` | image | FP32 | 0.00e+00 | 0.00e+00 | 1.000000 |
+| `dinov3_vits16` | image | FP16 | 0.00e+00 | 0.00e+00 | 1.000000 |
+| `dinov3_vits16plus` | random | FP32 | 0.00e+00 | 0.00e+00 | 1.000000 |
+| `dinov3_vits16plus` | random | FP16 | 0.00e+00 | 0.00e+00 | 1.000000 |
+| `dinov3_vits16plus` | image | FP32 | 0.00e+00 | 0.00e+00 | 1.000000 |
+| `dinov3_vits16plus` | image | FP16 | 0.00e+00 | 0.00e+00 | 1.000000 |
+
+The outputs are bit-identical to timm, not just within tolerance: our ViT does the same operations in the same order on the same GPU kernels. The project code imports no timm (`mbp/` reads the safetensors checkpoint directly).
+
+**Benchmark** (`tools/bench_encoder.py`, shared frozen encoder, FP16, random input, mean of 20 calls after 5 warm-up):
+
+| Model | Params | MLP | Taps (1-based) | Input (H x W) | Frames per call | ms per frame | FPS | Peak GPU memory | Level shapes |
+|---|---|---|---|---|---|---|---|---|---|
+| `dinov3_vits16` | 21.6M | gelu-1536 | 3, 6, 9, 12 | 720 x 1280 | 1 | 36.7 | 27.3 | 0.12 GB | 4 x (1, 384, 45, 80) |
+| `dinov3_vits16` | 21.6M | gelu-1536 | 3, 6, 9, 12 | 720 x 1280 | 5 | 35.0 (175.1 per call) | 28.6 | 0.37 GB | 4 x (5, 384, 45, 80) |
+| `dinov3_vits16plus` | 28.7M | swiglu-1536 | 3, 6, 9, 12 | 720 x 1280 | 1 | 41.2 | 24.3 | 0.21 GB | 4 x (1, 384, 45, 80) |
+| `dinov3_vits16plus` | 28.7M | swiglu-1536 | 3, 6, 9, 12 | 720 x 1280 | 5 | 38.9 (194.7 per call) | 25.7 | 0.43 GB | 4 x (5, 384, 45, 80) |
+
+Notes:
+
+- ViT-S/16 in pure PyTorch runs at the same speed as the timm version in Step 0 / 0b (36.7 ms vs 36.7 - 37.2 ms).
+- ViT-S+/16 costs about 12% more time (+4.5 ms per frame) for 33% more parameters.
+- Batching a 5-frame clip saves only 5 - 6% per frame on the T4: at 3,600 tokens the GPU is already busy with one frame.
