@@ -251,3 +251,14 @@ Notes:
 - Injector: tap tokens are the query, the spatial maps are the values (deformable attention, 6 heads, 3 levels, 4 points). The result is added back, scaled by a learned per-channel gate.
 - Extractor: spatial tokens are the query, the ViT tap is the value (deformable attention, 1 level), followed by an FFN.
 - Data flow: the frozen encoder's taps are precomputed, so the ViT itself is never modified. Only the last injected map is fused into the outputs.
+
+## Step 2b: nuImages mini data for the objects branch (`mbp/data/`)
+
+Goal: instance masks for branch 1L with five classes: car, bus, truck, pedestrian, cyclist.
+
+- Data source: nuImages v1.0-mini (same nuScenes family, real per-object masks). Download needs an account on nuscenes.org, so it is not fetched by a script.
+- Class mapping: car = `vehicle.car`; bus = `vehicle.bus.*`; truck = `vehicle.truck`; pedestrian = `human.pedestrian.*`; cyclist = `vehicle.bicycle` only (nuImages has no rider class, so the rider is not included).
+- [mbp/data/rle.py](mbp/data/rle.py): decodes COCO run-length masks (compressed string or uncompressed list) to a NumPy mask, in plain Python. Checked locally against pycocotools on 200 random masks (exact match). pycocotools is used only for this local check, not by the project.
+- [mbp/data/nuimages.py](mbp/data/nuimages.py): `NuImagesMini` PyTorch dataset. One item = one keyframe image with uint8 image, instance masks, labels and boxes. Expected layout: `<root>/v1.0-mini/{category,sample_data,object_ann}.json` plus the image files.
+- `.gitignore`: `data/` changed to `/data/` so it only ignores the root data folder, not `mbp/data/`.
+- Not yet run on the real archive: the field names and layout are from the nuImages docs, and need checking on the extracted data.

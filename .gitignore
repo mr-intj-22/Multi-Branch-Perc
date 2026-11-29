@@ -6,7 +6,7 @@ out/
 *.pt
 *.safetensors
 *.mp4
-data/
+/data/
 
 # local MCP config (machine-specific paths)
 .mcp.json
