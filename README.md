@@ -22,3 +22,30 @@ Goal: prove the shared encoder runs on a Colab T4 and see what it produces. No b
 - Added [dinov3_demo.py](dinov3_demo.py): loads a frozen DINOv3 ViT through timm, resizes each image to a multiple of the 16 px patch (default 1280 x 720), runs FP16, times the forward pass, and saves `original | PCA of patch features` (3 PCA components shown as RGB) plus a stats JSON.
 - Weights: the official `facebook/dinov3-*` Hugging Face repos are gated (need a login and accepting the license). timm's mirrors (`timm/vit_small_patch16_dinov3.lvd1689m`, `timm/vit_small_plus_patch16_dinov3.lvd1689m`) are not gated, so the script uses those. They are still under Meta's **DINOv3 License**.
 - Default model: `vit_small_patch16_dinov3.lvd1689m` (ViT-S/16).
+
+### 2026-11-29 - Project rule: pure PyTorch and Python
+
+- No Detectron2, no MMDetection (or other detection frameworks). All models, training loops, losses and data code are plain PyTorch + Python.
+- Current exception to review: `timm` is used only to build the DINOv3 ViT and load its weights. It can be replaced by our own ViT module if needed.
+- Colab runtime note: the runtime was reset between sessions, so data and outputs on Colab are not persistent. Anything to keep goes into this repo (small files) or is re-generated.
+
+### 2026-11-29 - Step 0 result: DINOv3 ViT-S/16 on a Colab T4
+
+Ran `dinov3_demo.py` from a fresh clone of this repo on Colab (Tesla T4, PyTorch 2.14 + CUDA 13.0, timm 1.0.31) on two KITTI raw frames (drive 0005, frames 0 and 100).
+
+| Item | Value |
+|---|---|
+| Model | `vit_small_patch16_dinov3.lvd1689m`, 21.6M params |
+| Input | 1280 x 720, FP16, batch 1 |
+| Tokens | 45 x 80 = 3,600 patch tokens + 5 prefix (CLS + 4 registers), 384-d |
+| Forward time | **36.7 ms / 36.9 ms (~27 FPS)**, mean of 20 runs after 5 warm-up |
+| Peak GPU memory (inference) | 0.10 GB |
+
+![KITTI frames, original and PCA of DINOv3 patch features](results/step0_kitti_dinov3_vits16_pca.jpg)
+
+Reading the PCA (3 main directions of the patch features shown as RGB): road / ground, buildings, trees and sky form separate colour regions, and people (the cyclist and pedestrians) stand out as their own colour without any training. That is the semantic structure the branches will build on.
+
+Notes:
+
+- KITTI frames are 1242 x 375 and were resized to 1280 x 720, so they are stretched vertically in this demo. Next time keep the aspect ratio (e.g. 1280 x 384 for KITTI, 1280 x 720 for 16:9 dashcam video).
+- The T4 has no FlashAttention (compute capability 7.5); PyTorch's attention falls back to the memory-efficient kernel. 27 FPS for the encoder alone at 720p is a T4 baseline, not the target hardware.
