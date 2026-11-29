@@ -155,6 +155,14 @@ def main():
     va = DataLoader(Subset(InstanceSet(val_base, args.size, False), range(min(args.eval_images, len(val_base)))),
                     batch_size=args.batch, shuffle=False, num_workers=args.workers, collate_fn=collate)
 
+    # Class weights: inverse square root of instance frequency, scaled to mean 1 over the object classes.
+    counts = train_base.class_counts()
+    freq = np.array([counts[c] for c in CLASSES], dtype=np.float64)
+    w = freq ** -0.5
+    w = w / w.mean()
+    obj_weights = torch.tensor(w, dtype=torch.float32)
+    print('class weights', {c: round(float(x), 3) for c, x in zip(CLASSES, w)}, flush=True)
+
     enc, ad, head = build(args, dev)
     params = [p for p in list(ad.parameters()) + list(head.parameters()) if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.05)
@@ -181,7 +189,7 @@ def main():
             batch = next(it)
         logits, masks = run_model(enc, ad, head, batch["image"], args, dev)
         targets = to_grid(batch["targets"], args.size // 8, dev)
-        loss, parts = instance_loss(logits, masks, targets, NC)
+        loss, parts = instance_loss(logits, masks, targets, NC, obj_weights=obj_weights)
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
         scaler.unscale_(opt)

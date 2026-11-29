@@ -95,7 +95,7 @@ def dice_loss(pm: torch.Tensor, tm: torch.Tensor) -> torch.Tensor:
 
 
 def instance_loss(logits, masks, targets: List[dict], num_classes: int, eos_weight: float = 0.1,
-                  w_cls: float = 2.0, w_bce: float = 5.0, w_dice: float = 5.0):
+                  w_cls: float = 2.0, w_bce: float = 5.0, w_dice: float = 5.0, obj_weights=None):
     """targets: per image dict with 'labels' (K,) long and 'masks' (K, h, w) float {0,1} at the mask grid."""
     B, N, _ = logits.shape
     cls_t = torch.full((B, N), num_classes, dtype=torch.long, device=logits.device)
@@ -109,6 +109,8 @@ def instance_loss(logits, masks, targets: List[dict], num_classes: int, eos_weig
         pm_all.append(masks[b, r].float())
         tm_all.append(t["masks"][c])
     cw = torch.ones(num_classes + 1, device=logits.device)
+    if obj_weights is not None:
+        cw[:num_classes] = obj_weights.to(logits.device)
     cw[-1] = eos_weight
     l_cls = F.cross_entropy(logits.float().transpose(1, 2), cls_t, weight=cw)
     if pm_all:
