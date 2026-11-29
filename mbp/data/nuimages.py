@@ -93,7 +93,7 @@ class NuImagesMini(Dataset):
             labels.append(a["label"])
             boxes.append(a["bbox"])
         return {
-            "image": torch.from_numpy(img).permute(2, 0, 1).contiguous(),  # uint8 (3, H, W)
+            "image": torch.from_numpy(np.array(img)).permute(2, 0, 1).contiguous(),  # uint8 (3, H, W)
             "masks": torch.from_numpy(np.stack(masks)) if masks else torch.zeros(0, h, w, dtype=torch.uint8),
             "labels": torch.tensor(labels, dtype=torch.long),
             "boxes": torch.tensor(boxes, dtype=torch.float32).reshape(-1, 4),

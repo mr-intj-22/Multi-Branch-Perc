@@ -262,3 +262,13 @@ Goal: instance masks for branch 1L with five classes: car, bus, truck, pedestria
 - [mbp/data/nuimages.py](mbp/data/nuimages.py): `NuImagesMini` PyTorch dataset. One item = one keyframe image with uint8 image, instance masks, labels and boxes. Expected layout: `<root>/v1.0-mini/{category,sample_data,object_ann}.json` plus the image files.
 - `.gitignore`: `data/` changed to `/data/` so it only ignores the root data folder, not `mbp/data/`.
 - Not yet run on the real archive: the field names and layout are from the nuImages docs, and need checking on the extracted data.
+
+## Step 2c: COCO 2017 for the objects branch (`mbp/data/coco.py`)
+
+Goal: train branch 1L on COCO 2017, keeping only images that contain our five classes.
+
+- Source: COCO 2017 annotations and images, from cocodataset.org (`annotations_trainval2017.zip`, `train2017` / `val2017` images).
+- Class mapping: car, bus, truck, bicycle -> cyclist, person -> pedestrian. COCO's `person` also covers riders, so people on bikes count as pedestrians. Crowd annotations (`iscrowd=1`) are skipped.
+- [mbp/data/coco.py](mbp/data/coco.py): `CocoObjects` keeps only images with at least one kept object (others are dropped), rasterises COCO polygons into masks, and reports per-class counts with `class_counts()`.
+- Known detail: polygon filling includes the boundary pixels, so small masks come out slightly large (a 20 x 20 square gives 441 pixels, not 400).
+- Tested on a synthetic COCO file (filtering, labels, mask sums, boxes). Not run on the real COCO data yet.
