@@ -157,3 +157,12 @@ Notes:
 - ViT-S/16 in pure PyTorch runs at the same speed as the timm version in Step 0 / 0b (36.7 ms vs 36.7 - 37.2 ms).
 - ViT-S+/16 costs about 12% more time (+4.5 ms per frame) for 33% more parameters.
 - Batching a 5-frame clip saves only 5 - 6% per frame on the T4: at 3,600 tokens the GPU is already busy with one frame.
+
+## Cleanup: pure PyTorch only
+
+Goal: the repo contains only plain PyTorch and Python code, with no timm anywhere.
+
+- Removed `dinov3_demo.py`: the Step 0 / 0b demo, which imported timm. `tools/bench_encoder.py` and `SharedEncoder` replace it.
+- Removed `tools/test_encoder_equivalence.py`: the only other file that imported timm (it was the reference check for Step 1). It stays in git history (commits `9deea3d` and `953e20e`) if the equivalence check needs to be run again.
+- Kept `results/*.jpg` because the log entries for Step 0 and 0b point to them.
+- `mbp/` and `tools/` import no timm. Weights still come from the timm Hugging Face mirrors (DINOv3 License), read by the built-in safetensors loader.
