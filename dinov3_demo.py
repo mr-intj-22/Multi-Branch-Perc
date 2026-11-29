@@ -11,9 +11,15 @@ plus a JSON with token grid, latency and memory.
 
 Usage:
     python dinov3_demo.py --images img1.png img2.png --out-dir out \
-        [--model vit_small_patch16_dinov3.lvd1689m] [--width 1280 --height 720]
+        [--model vit_small_patch16_dinov3.lvd1689m] [--width 1280]
+    python dinov3_demo.py --images /content/nuscenes/samples/CAM_FRONT --max-images 6
+
+--images takes files and/or folders. By default the aspect ratio is kept: the image is
+scaled to --width and the height follows (both rounded down to a multiple of the patch
+size). Pass --height to force a fixed size instead.
 """
 import argparse
+import glob
 import json
 import os
 import time
@@ -24,11 +30,26 @@ import timm
 import torch
 
 
+def collect(items, max_images):
+    paths = []
+    for it in items:
+        if os.path.isdir(it):
+            paths += sorted(glob.glob(os.path.join(it, "*.jpg")) + glob.glob(os.path.join(it, "*.png")))
+        else:
+            paths.append(it)
+    if max_images and len(paths) > max_images:  # spread picks over the whole folder
+        idx = np.linspace(0, len(paths) - 1, max_images).round().astype(int)
+        paths = [paths[i] for i in idx]
+    return paths
+
+
 def load(path, w, h, patch, mean, std):
     bgr = cv2.imread(path)
     assert bgr is not None, f"cannot read {path}"
     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-    # resize so both sides are multiples of the patch size
+    if h is None:  # keep aspect ratio
+        h = round(rgb.shape[0] * w / rgb.shape[1])
+    # both sides must be multiples of the patch size
     w, h = (w // patch) * patch, (h // patch) * patch
     rgb = cv2.resize(rgb, (w, h), interpolation=cv2.INTER_AREA)
     x = (rgb.astype(np.float32) / 255.0 - mean) / std
@@ -51,10 +72,13 @@ def main():
     ap.add_argument("--out-dir", default="out")
     ap.add_argument("--model", default="vit_small_patch16_dinov3.lvd1689m")
     ap.add_argument("--width", type=int, default=1280)
-    ap.add_argument("--height", type=int, default=720)
+    ap.add_argument("--height", type=int, default=None, help="force this height (default: keep aspect ratio)")
+    ap.add_argument("--max-images", type=int, default=0, help="pick at most N images, spread over the inputs")
     ap.add_argument("--runs", type=int, default=20, help="timed forward passes per image")
     args = ap.parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
+    images = collect(args.images, args.max_images)
+    assert images, "no images found"
 
     dev = "cuda"
     model = timm.create_model(args.model, pretrained=True, dynamic_img_size=True).to(dev).half().eval()
@@ -64,8 +88,8 @@ def main():
     mean = np.array(model.pretrained_cfg["mean"], np.float32)
     std = np.array(model.pretrained_cfg["std"], np.float32)
 
-    results = []
-    for path in args.images:
+    results, sheet_rows = [], []
+    for path in images:
         rgb, x = load(path, args.width, args.height, patch, mean, std)
         x = x.to(dev, torch.float16)
         gh, gw = x.shape[-2] // patch, x.shape[-1] // patch
@@ -91,6 +115,7 @@ def main():
         name = os.path.splitext(os.path.basename(path))[0]
         out_img = os.path.join(args.out_dir, f"{name}_dinov3_pca.jpg")
         cv2.imwrite(out_img, cv2.cvtColor(side, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 85])
+        sheet_rows.append(cv2.resize(side, (960, round(side.shape[0] * 960 / side.shape[1]))))
 
         results.append({
             "image": path,
@@ -105,8 +130,13 @@ def main():
             "output": out_img,
         })
 
+    # one small image with all results stacked (960 px wide): original | PCA per row
+    sheet = os.path.join(args.out_dir, "contact_sheet.jpg")
+    cv2.imwrite(sheet, cv2.cvtColor(np.vstack(sheet_rows), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 75])
+
     summary = {
         "model": args.model,
+        "contact_sheet": sheet,
         "params_m": round(n_params / 1e6, 1),
         "gpu": torch.cuda.get_device_name(0),
         "compute_capability": list(torch.cuda.get_device_capability(0)),

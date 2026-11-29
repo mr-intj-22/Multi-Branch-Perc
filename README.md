@@ -49,3 +49,23 @@ Notes:
 
 - KITTI frames are 1242 x 375 and were resized to 1280 x 720, so they are stretched vertically in this demo. Next time keep the aspect ratio (e.g. 1280 x 384 for KITTI, 1280 x 720 for 16:9 dashcam video).
 - The T4 has no FlashAttention (compute capability 7.5); PyTorch's attention falls back to the memory-efficient kernel. 27 FPS for the encoder alone at 720p is a T4 baseline, not the target hardware.
+
+### 2026-11-29 - Step 0b: switch demo data to nuScenes mini
+
+- Dataset choice: **nuScenes v1.0-mini** (public direct download, no login, ~4.2 GB). `CAM_FRONT` is 1600 x 900 (16:9), so it scales exactly to 1280 x 720 with no distortion. Cityscapes was not used: its download needs a registered account and login. nuScenes data is under its own non-commercial terms of use.
+- Added [scripts/get_nuscenes_mini_cams.sh](scripts/get_nuscenes_mini_cams.sh): downloads the mini archive and extracts only the chosen camera folders (default `CAM_FRONT`) plus the metadata tables.
+- `dinov3_demo.py` changes:
+  - keeps the aspect ratio by default (scale to `--width`, height follows, both rounded to the 16 px patch); `--height` still forces a fixed size. Fixes the stretched KITTI output of Step 0.
+  - `--images` now accepts folders; `--max-images N` picks N frames spread over the folder.
+  - writes `out/contact_sheet.jpg`, all results stacked in one 960 px wide image.
+- Colab cell to run it (Colab only pulls this repo):
+
+```bash
+%cd /content
+!git clone -q https://github.com/mr-intj-22/Multi-Branch-Perc.git 2>/dev/null || (cd Multi-Branch-Perc && git pull -q)
+%cd /content/Multi-Branch-Perc
+!bash scripts/get_nuscenes_mini_cams.sh /content/nuscenes CAM_FRONT
+!python dinov3_demo.py --images /content/nuscenes/samples/CAM_FRONT --max-images 6 --out-dir out
+```
+
+Results: pending (to be added as a new entry after the run).
