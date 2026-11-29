@@ -52,23 +52,25 @@ class MaskAP:
             iou, ciou = iou.cpu().numpy(), ciou.cpu().numpy()
             sc = scores[d].float().cpu().numpy()
             d_area, g_area = d_area.cpu().numpy(), g_area.cpu().numpy()
+            # One gt list as in COCO: regular objects then crowd regions (crowd: always ignored, reusable).
+            all_iou = np.concatenate([iou, ciou], 1)
+            is_crowd = np.r_[np.zeros(len(g), bool), np.ones(len(cr), bool)]
             for a, (lo, hi) in AREAS.items():
-                g_ign = (g_area < lo) | (g_area > hi)
+                g_ign = np.r_[(g_area < lo) | (g_area > hi), np.ones(len(cr), bool)]
                 self.npos[(c, a)] += int((~g_ign).sum())
                 if len(d) == 0:
                     continue
-                # COCO sorts gt: non-ignored first
-                order = np.argsort(g_ign, kind="stable")
-                iou_s, g_ign_s = iou[:, order], g_ign[order]
-                T, D = len(IOU_THRS), len(d)
+                order = np.argsort(g_ign, kind="stable")  # COCO sorts gt: non-ignored first
+                iou_s, g_ign_s, crowd_s = all_iou[:, order], g_ign[order], is_crowd[order]
+                T, D, G = len(IOU_THRS), len(d), len(order)
                 matched = np.zeros((T, D), bool)
                 ignored = np.zeros((T, D), bool)
                 for ti, thr in enumerate(IOU_THRS):
-                    taken = np.zeros(len(g), bool)
+                    taken = np.zeros(G, bool)
                     for di in range(D):
                         best, m = min(thr, 1 - 1e-10), -1
-                        for gi in range(len(g)):
-                            if taken[gi]:
+                        for gi in range(G):
+                            if taken[gi] and not crowd_s[gi]:
                                 continue
                             if m > -1 and not g_ign_s[m] and g_ign_s[gi]:
                                 break
@@ -79,8 +81,6 @@ class MaskAP:
                             taken[m] = True
                             matched[ti, di] = not g_ign_s[m]
                             ignored[ti, di] = g_ign_s[m]
-                        elif len(cr) and ciou[di].max() >= thr:
-                            ignored[ti, di] = True  # on a crowd region
                     out = (d_area < lo) | (d_area > hi)
                     ignored[ti] |= (~matched[ti]) & (~ignored[ti]) & out
                 self.records[(c, a)].append((sc, matched, ignored))
