@@ -174,3 +174,17 @@ Ran `tools/pca_viz.py` on the same 6 nuScenes CAM_FRONT frames as the Step 0b sh
 - Output: [results/step1_nuscenes_shared_encoder_pca.jpg](results/step1_nuscenes_shared_encoder_pca.jpg) and its `.json`.
 - Timing: first frame 392.8 ms (cold start); steady state 37.7 - 65.4 ms per frame (last four 37.7 - 45.9 ms). The mean of 104.2 ms includes the cold frame and is not a steady-state number. Step 1 benchmark: 36.7 ms per frame.
 - Look: same scene layout as the Step 0b sheet (road at the bottom, buildings and sky at the top, vehicles and pedestrians visible). Colours differ because PCA is fit per image here, so the colour mapping is not comparable frame to frame.
+
+## Step 2a: ViT-Adapter branch (`mbp/adapter/`)
+
+Goal: add finer spatial detail on top of the frozen DINOv3 features, in plain PyTorch, following ViT-Adapter (Chen et al., ICLR 2023).
+
+- [mbp/adapter/vit_adapter.py](mbp/adapter/vit_adapter.py):
+  - `SpatialPrior`: small CNN on the raw image, giving stride 8, 16, 32 maps (384 channels).
+  - `MSDeformAttn`: deformable attention written with `grid_sample`, so no custom CUDA op. Initialised as in Deformable DETR.
+  - `Injector`: ViT tokens read the spatial maps and add the detail back, scaled by a learned gate (init 0.1).
+  - `Extractor`: spatial tokens read the ViT tap and pick up semantics, then an FFN.
+  - `ViTAdapter`: one interaction block per encoder tap (4 taps). Output: `[p3, p4, p5]` at stride 8, 16, 32.
+- Design choice: the encoder taps are precomputed and frozen, so the injected result is not fed back into the ViT. The last tap's injected map is fused into the spatial maps.
+- Smoke test (CPU, random input, 720 x 1280): outputs `(1, 384, 90, 160)`, `(1, 384, 45, 80)`, `(1, 384, 23, 40)`, all finite. 8.94 M trainable parameters; every parameter receives a gradient.
+- Not yet trained or evaluated on real data.
