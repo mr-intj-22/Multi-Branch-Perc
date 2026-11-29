@@ -140,6 +140,7 @@ def main():
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--eval-every", type=int, default=1000)
     ap.add_argument("--eval-images", type=int, default=1000)
+    ap.add_argument("--resume", default="", help="checkpoint .pt to continue from (adapter + head weights, step)")
     args = ap.parse_args()
     assert args.size % 32 == 0, "size must be a multiple of 32 (stride 32 level)"
 
@@ -178,6 +179,14 @@ def main():
     print(f"device {dev}, train images {len(train_base)}, val images {len(val_base)}", flush=True)
 
     step, t0 = 0, time.time()
+    if args.resume:
+        ck = torch.load(args.resume, map_location=dev)
+        ad.load_state_dict(ck["adapter"])
+        head.load_state_dict(ck["head"])
+        step = ck["step"]
+        for _ in range(step):
+            sched.step()  # keep the learning-rate schedule where it stopped
+        print(f"resumed from {args.resume} at step {step}", flush=True)
     ad.train()
     head.train()
     it = iter(tr)
