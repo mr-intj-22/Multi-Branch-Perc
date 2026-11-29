@@ -21,12 +21,22 @@ from mbp.instance import CLASSES, CocoInstances, InstanceSegmenter, instance_inf
 COL = [(230, 40, 40), (40, 200, 90), (66, 135, 245), (250, 150, 20), (245, 220, 40), (170, 80, 230)]  # RGB
 
 
-def draw(img, masks, labels, scores=None):
-    out = img.astype(np.float32).copy()
-    order = np.argsort([-int(m.sum()) for m in masks]) if len(masks) else []
-    for k in order:  # big first, small objects stay visible on top
+def draw(img, masks, labels, scores=None, alpha=0.55):
+    """Each pixel is tinted ONCE (constant alpha), with the colour of the top mask covering it.
+    Predictions: higher score on top; ground truth: smaller object on top. Overlapping (duplicate)
+    predictions therefore do not darken the overlay; their outlines are still drawn."""
+    if scores is not None:
+        order = np.argsort(scores) if len(masks) else []                 # low score first, best on top
+    else:
+        order = np.argsort([-int(m.sum()) for m in masks]) if len(masks) else []  # big first
+    colour = np.zeros_like(img, dtype=np.float32)
+    cover = np.zeros(img.shape[:2], bool)
+    for k in order:
         m = masks[k].astype(bool)
-        out[m] = 0.45 * out[m] + 0.55 * np.array(COL[int(labels[k])], np.float32)
+        colour[m] = COL[int(labels[k])]
+        cover |= m
+    out = img.astype(np.float32).copy()
+    out[cover] = (1 - alpha) * out[cover] + alpha * colour[cover]
     out = out.astype(np.uint8)
     for k in order:
         m = masks[k].astype(np.uint8)
@@ -39,6 +49,19 @@ def draw(img, masks, labels, scores=None):
             cv2.putText(out, txt, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (0, 0, 0), 2, cv2.LINE_AA)
             cv2.putText(out, txt, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (255, 255, 255), 1, cv2.LINE_AA)
     return out
+
+
+def n_duplicates(masks, labels, scores, iou_thr=0.5):
+    """Predictions that overlap a higher-scored prediction of the same class with IoU >= iou_thr."""
+    if len(masks) < 2:
+        return 0
+    m = torch.from_numpy(masks.reshape(len(masks), -1)).float()
+    inter = m @ m.T
+    area = m.sum(1)
+    iou = inter / (area[:, None] + area[None] - inter).clamp_min(1)
+    same = torch.from_numpy(labels[:, None] == labels[None, :])
+    better = torch.from_numpy(scores[None, :] > scores[:, None])
+    return int(((iou >= iou_thr) & same & better).any(1).sum())
 
 
 def bar(w, text, h=22, bg=30, fg=255):
@@ -116,8 +139,9 @@ def main():
         gt = draw(img, it["masks"].numpy(), it["labels"].numpy())
         pr = draw(img, pm, pl, ps)
         gt, pr = fit(gt, h, w), fit(pr, h, w)
-        rows.append(np.vstack([np.hstack([bar(pw, f"COCO val {it['image_id']}: ground truth"),
-                                          bar(pw, f"prediction ({len(pl)})")]), np.hstack([gt, pr])]))
+        rows.append(np.vstack([np.hstack([bar(pw, f"COCO val {it['image_id']}: ground truth ({len(it['labels'])})"),
+                                          bar(pw, f"prediction ({len(pl)}, {n_duplicates(pm, pl, ps)} duplicates)")]),
+                               np.hstack([gt, pr])]))
     if args.nuscenes:
         paths = sorted(glob.glob(os.path.join(args.nuscenes, "*.jpg")))
         idx = np.linspace(0, len(paths) - 1, 6).round().astype(int)[:: max(1, 6 // args.nusc_images)][: args.nusc_images]
@@ -127,7 +151,8 @@ def main():
                                      np.zeros(0, np.int64), S, False)
             h, w = round(rgb.shape[0] * S / rgb.shape[1]), S
             pm, pl, ps = infer(img)
-            rows.append(np.vstack([np.hstack([bar(pw, os.path.basename(p)[:44]), bar(pw, f"prediction ({len(pl)})")]),
+            rows.append(np.vstack([np.hstack([bar(pw, os.path.basename(p)[:44]),
+                                              bar(pw, f"prediction ({len(pl)}, {n_duplicates(pm, pl, ps)} duplicates)")]),
                                    np.hstack([fit(img, h, w), fit(draw(img, pm, pl, ps), h, w)])]))
     sheet = np.vstack([legend(2 * pw, args.thr, f"step {step}")] + rows)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
