@@ -69,3 +69,26 @@ Notes:
 ```
 
 Results: pending (to be added as a new entry after the run).
+
+### 2026-11-29 - Step 0b result: DINOv3 ViT-S/16 on nuScenes mini CAM_FRONT
+
+Ran the Step 0b Colab cell (fresh clone, Tesla T4, PyTorch 2.14.1 + CUDA 13.0, timm 1.0.31). The script downloaded nuScenes v1.0-mini (404 `CAM_FRONT` images) and processed 6 frames spread over the folder: day scenes from Boston (n008) and Singapore (n015), plus two Singapore night scenes.
+
+| Item | Value |
+|---|---|
+| Model | `vit_small_patch16_dinov3.lvd1689m`, 21.6M params |
+| Input | 1600 x 900 -> 1280 x 720 (aspect ratio kept, no stretching), FP16, batch 1 |
+| Tokens | 45 x 80 = 3,600 patch tokens + 5 prefix (CLS + 4 registers), 384-d |
+| Forward time | **36.8 - 37.2 ms per frame (~27 FPS)**, mean of 20 runs after warm-up |
+| Peak GPU memory (inference) | 0.10 - 0.11 GB |
+
+![nuScenes CAM_FRONT frames, original and PCA of DINOv3 patch features](results/step0b_nuscenes_dinov3_vits16_contact_sheet.jpg)
+
+Reading the PCA (computed separately for each image, so colours are not comparable across rows):
+
+- Road is one smooth region in every frame, day and night, and the lane markings and crosswalk stripes show up as texture inside it. That is a good sign for the road layout branch.
+- Buildings, vegetation and sky separate into their own colour regions. Thin vertical structures (traffic-light poles, sign posts) are visible in the PCA as their own thin shapes.
+- Vehicles stand out as their own blobs, distinct from the road (e.g. the white van and black pickup in row 3). Pedestrians (row 4) and distant traffic lights are only a few patches wide at 16 px per patch, so they show up only faintly. Small objects will need the higher-resolution features or a finer input.
+- Night frames still separate road, sky and roadside, but with less detail; the lit vehicles in the last row are only roughly picked out.
+
+Timing and memory match Step 0 (same 1280 x 720 token grid), so the encoder cost at 720p on a T4 is about 37 ms / 0.1 GB regardless of dataset.
