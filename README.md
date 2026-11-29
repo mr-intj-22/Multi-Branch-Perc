@@ -92,3 +92,34 @@ Reading the PCA (computed separately for each image, so colours are not comparab
 - Night frames still separate road, sky and roadside, but with less detail; the lit vehicles in the last row are only roughly picked out.
 
 Timing and memory match Step 0 (same 1280 x 720 token grid), so the encoder cost at 720p on a T4 is about 37 ms / 0.1 GB regardless of dataset.
+
+### 2026-11-29 - Step 1: our own shared encoder in pure PyTorch
+
+Goal: replace timm with our own DINOv3 ViT, so the project code is plain PyTorch, and give every branch one shared, frozen encoder interface.
+
+- [mbp/encoder/dinov3_vit.py](mbp/encoder/dinov3_vit.py): DINOv3 ViT written from scratch to match timm's `vit_*_patch16_dinov3` (Eva, `rope_type='dinov3'`):
+  - 16 px patch embedding, tokens `[CLS, 4 registers, patches]`, no absolute position embedding
+  - pre-norm blocks with LayerScale (`gamma_1`, `gamma_2`), LayerNorm eps 1e-5, final LayerNorm
+  - fused qkv attention via `F.scaled_dot_product_attention`; RoPE on patch tokens only (not CLS / registers), 2D axial, rotate-half layout, base 100, coordinates 0.5-centred and mapped to [-1, 1]; RoPE math in float32 even when the model is FP16 (periods recomputed, not rounded)
+  - MLP: GELU (S, B, L) or SwiGLU (S+), width / depth / MLP type / qkv bias read from the checkpoint
+  - weights: downloaded straight from the timm Hugging Face mirrors (not gated, DINOv3 License) and read with a ~20-line built-in safetensors reader, so no `timm`, `safetensors` or `huggingface_hub` package is needed. Cached in `~/.cache/mbp/`.
+  - models: `dinov3_vits16`, `dinov3_vits16plus`, `dinov3_vitb16`, `dinov3_vitl16`
+- [mbp/encoder/shared.py](mbp/encoder/shared.py): `SharedEncoder`, the interface all branches will use:
+  - frozen (no grad, always eval, `requires_grad=False`), FP16 by default
+  - `preprocess(uint8 images, width=1280)`: resize with aspect ratio kept, multiples of 16, ImageNet normalisation
+  - `forward(x) -> EncoderOutput`: `levels` = 4 tapped blocks (default blocks 3, 6, 9, 12 of 12, 1-based) as `(B, C, h, w)` maps, each passed through the final LayerNorm (LVMT style); `last`, `cls`, `registers`, `grid`, `stride`. A clip of T frames is batch B = T.
+- [tools/test_encoder_equivalence.py](tools/test_encoder_equivalence.py): compares our model with timm (timm used only as the test reference) on every block output and the final tokens, FP32 (rel. error < 1e-4) and FP16 (< 2e-2), random input and optionally a real image.
+- [tools/bench_encoder.py](tools/bench_encoder.py): latency and memory for 1 frame and a 5-frame clip, writes `out/bench_encoder.json`.
+- `dinov3_demo.py` still uses timm; it will be switched to `SharedEncoder` once the equivalence test passes.
+
+Colab cell:
+
+```bash
+%cd /content
+!git clone -q https://github.com/mr-intj-22/Multi-Branch-Perc.git 2>/dev/null || (cd Multi-Branch-Perc && git pull -q)
+%cd /content/Multi-Branch-Perc
+!python tools/test_encoder_equivalence.py --models dinov3_vits16 dinov3_vits16plus --image /content/nuscenes/samples/CAM_FRONT/$(ls /content/nuscenes/samples/CAM_FRONT | head -1)
+!python tools/bench_encoder.py --models dinov3_vits16 dinov3_vits16plus
+```
+
+Results: pending (to be added as a new entry after the run).
